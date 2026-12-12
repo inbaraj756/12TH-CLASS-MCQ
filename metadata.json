@@ -1,0 +1,6 @@
+{
+  "name": "XII Maths One-Mark Mastery",
+  "description": "Class 12 Mathematics Volume 1 & Volume 2 interactive MCQ test portal covering all 12 book-back chapters with instant answers and step-by-step solutions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
