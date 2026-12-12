@@ -3,15 +3,73 @@ import { ArrowRight, CheckCircle2, KeyRound, Phone, User } from 'lucide-react';
 import { StudentUser } from '../types/maths';
 
 interface LoginPageProps {
-  onSuccess: (token: string, user: StudentUser) => void;
-  onMaybeLater: () => void;
+  onSuccess: (token: string | null, user: StudentUser) => void;
+  onGoHome: () => void;
   existingUser: StudentUser | null;
   onLogout: () => void;
 }
 
+interface LocalOtpChallenge {
+  mobile: string;
+  name: string;
+  otpHash: string;
+  expiresAt: number;
+  lastSentAt: number;
+  attempts: number;
+}
+
+function normalizeMobileInput(raw: string): string | null {
+  const cleaned = raw.replace(/[\s()-]/g, '');
+  if (/^\d{10}$/.test(cleaned)) return cleaned;
+  if (/^0\d{10}$/.test(cleaned)) return cleaned.slice(1);
+  if (/^\+91\d{10}$/.test(cleaned)) return cleaned.slice(3);
+  if (/^\+[1-9]\d{9,14}$/.test(cleaned)) return cleaned;
+  return null;
+}
+
+function maskMobileNumber(mobile: string): string {
+  if (mobile.length < 4) return mobile;
+  return `${'*'.repeat(Math.max(0, mobile.length - 4))}${mobile.slice(-4)}`;
+}
+
+function generateSecureOtp(): string {
+  if (typeof window !== 'undefined' && window.crypto?.getRandomValues) {
+    const arr = new Uint32Array(1);
+    window.crypto.getRandomValues(arr);
+    return String(100000 + (arr[0] % 900000));
+  }
+  return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+async function digestOtp(mobile: string, otp: string): Promise<string> {
+  const payload = `${mobile}:${otp}`;
+  if (typeof window !== 'undefined' && window.crypto?.subtle) {
+    const encoded = new TextEncoder().encode(payload);
+    const buffer = await window.crypto.subtle.digest('SHA-256', encoded);
+    return Array.from(new Uint8Array(buffer))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+  return payload;
+}
+
+async function fetchWithTimeout(
+  url: string,
+  options: RequestInit,
+  timeoutMs = 6000
+): Promise<Response> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export const LoginPage: React.FC<LoginPageProps> = ({
   onSuccess,
-  onMaybeLater,
+  onGoHome,
   existingUser,
   onLogout,
 }) => {
@@ -21,6 +79,8 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   const [otp, setOtp] = useState('');
   const [maskedMobile, setMaskedMobile] = useState('');
   const [previewOtp, setPreviewOtp] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<'server' | 'local'>('server');
+  const [localChallenge, setLocalChallenge] = useState<LocalOtpChallenge | null>(null);
   const [cooldown, setCooldown] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -33,40 +93,82 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     return () => window.clearInterval(timer);
   }, [cooldown]);
 
+  const startLocalOtpChallenge = async (trimmedName: string, normalizedMobile: string) => {
+    const now = Date.now();
+    if (
+      localChallenge &&
+      localChallenge.mobile === normalizedMobile &&
+      now - localChallenge.lastSentAt < 25_000
+    ) {
+      const waitSeconds = Math.ceil((25_000 - (now - localChallenge.lastSentAt)) / 1000);
+      setError(`Please wait ${waitSeconds}s before requesting another OTP.`);
+      return;
+    }
+
+    const generatedOtp = generateSecureOtp();
+    const otpHash = await digestOtp(normalizedMobile, generatedOtp);
+
+    setLocalChallenge({
+      mobile: normalizedMobile,
+      name: trimmedName,
+      otpHash,
+      expiresAt: now + 5 * 60 * 1000,
+      lastSentAt: now,
+      attempts: 0,
+    });
+    setAuthMode('local');
+    setMaskedMobile(maskMobileNumber(normalizedMobile));
+    setPreviewOtp(generatedOtp);
+    setCooldown(30);
+    setStep('otp');
+  };
+
   const handleSendOtp = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     setError(null);
 
-    const trimmedName = name.trim();
-    const cleanedMobile = mobile.replace(/[\s()-]/g, '');
+    const trimmedName = name.trim().replace(/\s+/g, ' ');
+    const normalizedMobile = normalizeMobileInput(mobile);
 
-    if (trimmedName.length < 2) {
-      setError('Please enter your name.');
+    if (trimmedName.length < 2 || trimmedName.length > 60) {
+      setError('Please enter your name (2 to 60 characters).');
       return;
     }
-    if (!/^\d{10}$/.test(cleanedMobile) && !/^\+[1-9]\d{9,14}$/.test(cleanedMobile)) {
+    if (!normalizedMobile) {
       setError('Please enter a valid 10-digit mobile number.');
       return;
     }
 
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/send-otp', {
+      const res = await fetchWithTimeout('/api/auth/send-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: trimmedName, mobile: cleanedMobile }),
+        body: JSON.stringify({ name: trimmedName, mobile: normalizedMobile }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Could not send OTP.');
-        return;
+
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const data = await res.json();
+        if (res.ok) {
+          setAuthMode('server');
+          setLocalChallenge(null);
+          setMaskedMobile(data.maskedMobile || maskMobileNumber(normalizedMobile));
+          setPreviewOtp(data.previewOtp || null);
+          setCooldown(30);
+          setStep('otp');
+          return;
+        }
+        if (res.status === 400 || res.status === 429) {
+          setError(data.error || 'Could not send OTP.');
+          return;
+        }
       }
-      setMaskedMobile(data.maskedMobile || cleanedMobile);
-      setPreviewOtp(data.previewOtp || null);
-      setCooldown(30);
-      setStep('otp');
+
+      // Static/serverless host without persistent API (e.g., Vercel static build)
+      await startLocalOtpChallenge(trimmedName, normalizedMobile);
     } catch {
-      setError('Network error. Please try again.');
+      await startLocalOtpChallenge(trimmedName, normalizedMobile);
     } finally {
       setLoading(false);
     }
@@ -76,31 +178,79 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     e.preventDefault();
     setError(null);
 
+    const trimmedName = name.trim().replace(/\s+/g, ' ');
+    const normalizedMobile = normalizeMobileInput(mobile);
     const trimmedOtp = otp.trim();
+
+    if (!normalizedMobile) {
+      setError('Please enter a valid 10-digit mobile number.');
+      return;
+    }
     if (!/^\d{6}$/.test(trimmedOtp)) {
       setError('Enter the 6-digit OTP code.');
       return;
     }
 
+    if (authMode === 'local') {
+      if (!localChallenge || localChallenge.mobile !== normalizedMobile) {
+        setError('No active OTP found. Please request a new OTP.');
+        return;
+      }
+      if (Date.now() > localChallenge.expiresAt) {
+        setLocalChallenge(null);
+        setError('OTP has expired. Please request a new code.');
+        return;
+      }
+      if (localChallenge.attempts >= 5) {
+        setLocalChallenge(null);
+        setError('Too many incorrect attempts. Please request a new OTP.');
+        return;
+      }
+
+      const candidateHash = await digestOtp(normalizedMobile, trimmedOtp);
+      if (candidateHash !== localChallenge.otpHash) {
+        setLocalChallenge((prev) =>
+          prev ? { ...prev, attempts: prev.attempts + 1 } : null
+        );
+        setError('Incorrect OTP. Please try again.');
+        return;
+      }
+
+      setLocalChallenge(null);
+      onSuccess(null, {
+        name: trimmedName || localChallenge.name,
+        mobile: normalizedMobile,
+        progress: {},
+      });
+      return;
+    }
+
     setLoading(true);
     try {
-      const res = await fetch('/api/auth/verify-otp', {
+      const res = await fetchWithTimeout('/api/auth/verify-otp', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: name.trim(),
-          mobile: mobile.replace(/[\s()-]/g, ''),
+          name: trimmedName,
+          mobile: normalizedMobile,
           otp: trimmedOtp,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        setError(data.error || 'Incorrect OTP.');
-        return;
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const data = await res.json();
+        if (res.ok) {
+          onSuccess(data.token, data.user);
+          return;
+        }
+        if (res.status === 400 || res.status === 401 || res.status === 429) {
+          setError(data.error || 'Incorrect OTP.');
+          return;
+        }
       }
-      onSuccess(data.token, data.user);
+      setError('Verification service unavailable. Please tap Resend OTP.');
     } catch {
-      setError('Network error while verifying OTP.');
+      setError('Connection interrupted. Please tap Resend OTP.');
     } finally {
       setLoading(false);
     }
@@ -128,7 +278,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={onMaybeLater}
+              onClick={onGoHome}
               className="flex-1 px-4 py-2.5 text-sm font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-xl transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
             >
               <span>Go to Home</span>
@@ -141,6 +291,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             >
               Sign Out
             </button>
+          </div>
+
+          <div className="pt-4 border-t border-slate-100 text-center">
+            <p className="text-xs text-slate-500">Created by Inbaraj</p>
           </div>
         </section>
       </main>
@@ -185,6 +339,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                 <input
                   id="student-name"
                   type="text"
+                  autoComplete="name"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -211,6 +366,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   id="student-mobile"
                   type="tel"
                   inputMode="numeric"
+                  autoComplete="tel"
                   required
                   value={mobile}
                   onChange={(e) => setMobile(e.target.value)}
@@ -259,6 +415,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                   id="otp-code"
                   type="text"
                   inputMode="numeric"
+                  autoComplete="one-time-code"
                   maxLength={6}
                   required
                   value={otp}
@@ -302,14 +459,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
           </form>
         )}
 
-        <div className="pt-4 border-t border-slate-100 flex flex-col items-center gap-2 text-center">
-          <button
-            type="button"
-            onClick={onMaybeLater}
-            className="text-sm font-medium text-slate-600 hover:text-slate-900 hover:underline cursor-pointer"
-          >
-            Maybe later, go to Home Page
-          </button>
+        <div className="pt-4 border-t border-slate-100 text-center">
           <p className="text-xs text-slate-500">Created by Inbaraj</p>
         </div>
       </section>

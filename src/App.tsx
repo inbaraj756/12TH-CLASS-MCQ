@@ -74,7 +74,7 @@ export default function App() {
     scrollToTop();
   };
 
-  const handleLoginSuccess = (token: string, loggedInUser: StudentUser) => {
+  const handleLoginSuccess = (token: string | null, loggedInUser: StudentUser) => {
     setAuthToken(token);
     setUser(loggedInUser);
     if (loggedInUser.progress && Object.keys(loggedInUser.progress).length > 0) {
@@ -97,6 +97,8 @@ export default function App() {
     }
     setAuthToken(null);
     setUser(null);
+    setView('login');
+    scrollToTop();
   };
 
   const handleStartLessonTest = (lessonId: number, fromView: 'home' | 'volume' = 'home') => {
@@ -193,11 +195,11 @@ export default function App() {
     }
   };
 
-  const isStandaloneLogin = view === 'login' && !user;
+  const showLoginOnly = !user || view === 'login';
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F8FAFC] text-slate-900">
-      {!isStandaloneLogin && (
+      {!showLoginOnly && (
         <Navbar
           currentView={view}
           activeVolume={activeVolume}
@@ -211,16 +213,16 @@ export default function App() {
       )}
 
       <div className="flex-1">
-        {view === 'login' && (
+        {showLoginOnly && (
           <LoginPage
             existingUser={user}
             onSuccess={handleLoginSuccess}
-            onMaybeLater={handleNavigateHome}
+            onGoHome={handleNavigateHome}
             onLogout={handleLogout}
           />
         )}
 
-        {view === 'home' && (
+        {user && view === 'home' && (
           <HomePage
             user={user}
             progressMap={progressMap}
@@ -231,7 +233,7 @@ export default function App() {
           />
         )}
 
-        {view === 'volume' && (
+        {user && view === 'volume' && (
           <VolumeView
             volume={activeVolume}
             progressMap={progressMap}
@@ -243,7 +245,7 @@ export default function App() {
           />
         )}
 
-        {view === 'test' && activeTest && (
+        {user && view === 'test' && activeTest && (
           <QuizWorkspace
             title={activeTest.title}
             subtitle={activeTest.subtitle}
@@ -256,7 +258,7 @@ export default function App() {
           />
         )}
 
-        {view === 'answers' && (
+        {user && view === 'answers' && (
           <AnswerKeyView
             key={`${answerFilterVolume}-${answerFilterLesson}`}
             initialVolume={answerFilterVolume}
@@ -267,7 +269,7 @@ export default function App() {
         )}
       </div>
 
-      {!isStandaloneLogin && (
+      {!showLoginOnly && (
         <footer className="mt-12 border-t border-slate-200 bg-white">
           <div className="max-w-5xl mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-500">
             <span>XII Mathematics · Volumes 1 &amp; 2 · Created by Inbaraj</span>

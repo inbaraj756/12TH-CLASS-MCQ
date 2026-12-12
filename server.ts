@@ -55,6 +55,9 @@ function normalizeMobile(raw: unknown): string | null {
   if (/^\d{10}$/.test(cleaned)) {
     return cleaned;
   }
+  if (/^0\d{10}$/.test(cleaned)) {
+    return cleaned.slice(1);
+  }
   if (/^\+91\d{10}$/.test(cleaned)) {
     return cleaned.slice(3);
   }
