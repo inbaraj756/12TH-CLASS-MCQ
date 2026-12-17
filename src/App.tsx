@@ -7,6 +7,7 @@ import { HomePage } from './components/HomePage';
 import { VolumeView } from './components/VolumeView';
 import { QuizWorkspace } from './components/QuizWorkspace';
 import { AnswerKeyView } from './components/AnswerKeyView';
+import { CameraScannerModal } from './components/CameraScannerModal';
 
 const STORAGE_KEY = 'xii_maths_mcq_progress_v1';
 
@@ -28,6 +29,9 @@ export default function App() {
 
   const [authToken, setAuthToken] = useState<string | null>(null);
   const [user, setUser] = useState<StudentUser | null>(null);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [highlightedQuestionIds, setHighlightedQuestionIds] = useState<string[]>([]);
+  const [focusQuestionId, setFocusQuestionId] = useState<string | null>(null);
 
   const [progressMap, setProgressMap] = useState<Record<number, SavedLessonProgress>>(() => {
     try {
@@ -61,10 +65,17 @@ export default function App() {
     scrollToTop();
   };
 
-  const handleOpenAnswers = (volume?: VolumeId, lessonId?: number) => {
+  const handleOpenAnswers = (
+    volume?: VolumeId,
+    lessonId?: number,
+    highlightIds?: string[],
+    focusId?: string | null
+  ) => {
     const vol = volume ?? activeVolume;
     setAnswerFilterVolume(vol);
     setAnswerFilterLesson(lessonId ?? (vol === 1 ? 1 : 7));
+    setHighlightedQuestionIds(highlightIds ?? []);
+    setFocusQuestionId(focusId ?? null);
     setView('answers');
     scrollToTop();
   };
@@ -208,7 +219,7 @@ export default function App() {
           onOpenVolume={handleOpenVolume}
           onOpenAnswers={() => handleOpenAnswers()}
           onOpenLogin={handleOpenLogin}
-          onStartQuickTest={handleStartQuickTest}
+          onOpenScanner={() => setIsScannerOpen(true)}
         />
       )}
 
@@ -230,6 +241,7 @@ export default function App() {
             onStartLessonTest={(id) => handleStartLessonTest(id, 'home')}
             onOpenAnswers={handleOpenAnswers}
             onOpenLogin={handleOpenLogin}
+            onStartQuickTest={handleStartQuickTest}
           />
         )}
 
@@ -260,11 +272,18 @@ export default function App() {
 
         {user && view === 'answers' && (
           <AnswerKeyView
-            key={`${answerFilterVolume}-${answerFilterLesson}`}
+            key={`${answerFilterVolume}-${answerFilterLesson}-${focusQuestionId || ''}`}
             initialVolume={answerFilterVolume}
             initialLessonId={answerFilterLesson}
+            highlightedQuestionIds={highlightedQuestionIds}
+            focusQuestionId={focusQuestionId}
             onBackHome={handleNavigateHome}
             onStartLessonTest={(id) => handleStartLessonTest(id, 'home')}
+            onOpenScanner={() => setIsScannerOpen(true)}
+            onClearHighlights={() => {
+              setHighlightedQuestionIds([]);
+              setFocusQuestionId(null);
+            }}
           />
         )}
       </div>
@@ -305,6 +324,16 @@ export default function App() {
             </div>
           </div>
         </footer>
+      )}
+      {!showLoginOnly && (
+        <CameraScannerModal
+          isOpen={isScannerOpen}
+          onClose={() => setIsScannerOpen(false)}
+          onCheckInAnswerBlock={(lessonId, matchedIds, focusId) => {
+            setIsScannerOpen(false);
+            handleOpenAnswers(lessonId <= 6 ? 1 : 2, lessonId, matchedIds, focusId);
+          }}
+        />
       )}
     </div>
   );

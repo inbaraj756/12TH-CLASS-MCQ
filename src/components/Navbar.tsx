@@ -1,4 +1,5 @@
 import React from 'react';
+import { Camera } from 'lucide-react';
 import { AppView, StudentUser, VolumeId } from '../types/maths';
 
 interface NavbarProps {
@@ -9,7 +10,7 @@ interface NavbarProps {
   onOpenVolume: (volume: VolumeId) => void;
   onOpenAnswers: (volume?: VolumeId) => void;
   onOpenLogin: () => void;
-  onStartQuickTest: () => void;
+  onOpenScanner: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -20,7 +21,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenVolume,
   onOpenAnswers,
   onOpenLogin,
-  onStartQuickTest,
+  onOpenScanner,
 }) => {
   const linkClass = (active: boolean) =>
     `text-sm font-medium whitespace-nowrap shrink-0 pb-0.5 transition-colors border-b-2 cursor-pointer ${
@@ -81,10 +82,12 @@ export const Navbar: React.FC<NavbarProps> = ({
         <div className="flex items-center shrink-0">
           <button
             type="button"
-            onClick={onStartQuickTest}
-            className="px-4 py-2 text-sm font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
+            onClick={onOpenScanner}
+            aria-label="Open camera to scan question paper"
+            className="px-3.5 py-2 text-sm font-semibold text-white bg-sky-600 hover:bg-sky-700 rounded-lg transition-colors inline-flex items-center gap-2 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600"
           >
-            Quick Test
+            <Camera className="w-4 h-4" aria-hidden="true" />
+            <span>Scan Q</span>
           </button>
         </div>
       </div>

@@ -4,11 +4,56 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+function syncOfflineOcrAssets(): void {
+  const targetDir = path.resolve(__dirname, 'public/ocr');
+  const sources: Array<[string, string]> = [
+    [
+      path.resolve(__dirname, 'node_modules/tesseract.js/dist/worker.min.js'),
+      path.join(targetDir, 'worker.min.js'),
+    ],
+    [
+      path.resolve(__dirname, 'node_modules/tesseract.js-core/tesseract-core-lstm.wasm.js'),
+      path.join(targetDir, 'tesseract-core-lstm.wasm.js'),
+    ],
+    [
+      path.resolve(__dirname, 'node_modules/tesseract.js-core/tesseract-core-simd-lstm.wasm.js'),
+      path.join(targetDir, 'tesseract-core-simd-lstm.wasm.js'),
+    ],
+    [
+      path.resolve(
+        __dirname,
+        'node_modules/tesseract.js-core/tesseract-core-relaxedsimd-lstm.wasm.js',
+      ),
+      path.join(targetDir, 'tesseract-core-relaxedsimd-lstm.wasm.js'),
+    ],
+    [
+      path.resolve(__dirname, 'node_modules/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz'),
+      path.join(targetDir, 'eng.traineddata.gz'),
+    ],
+  ];
+
+  fs.mkdirSync(targetDir, {recursive: true});
+  for (const [src, dest] of sources) {
+    if (!fs.existsSync(src)) continue;
+    const shouldCopy =
+      !fs.existsSync(dest) || fs.statSync(src).size !== fs.statSync(dest).size;
+    if (shouldCopy) {
+      fs.copyFileSync(src, dest);
+    }
+  }
+}
+
 export default defineConfig(() => {
   return {
     plugins: [
       react(),
       tailwindcss(),
+      {
+        name: 'sync-offline-ocr-assets',
+        configResolved(): void {
+          syncOfflineOcrAssets();
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
@@ -21,7 +66,7 @@ export default defineConfig(() => {
           }
           const distDir = path.resolve(__dirname, 'dist');
           const srcAssets = path.resolve(__dirname, 'src/assets');
-          const distAssets = path.resolve(distDir, 'src/assets');
+          const distAssets = path.join(distDir, 'src/assets');
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }

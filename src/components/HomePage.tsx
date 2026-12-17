@@ -10,6 +10,7 @@ interface HomePageProps {
   onStartLessonTest: (lessonId: number) => void;
   onOpenAnswers: (volume?: VolumeId, lessonId?: number) => void;
   onOpenLogin: () => void;
+  onStartQuickTest: () => void;
 }
 
 export const HomePage: React.FC<HomePageProps> = ({
@@ -19,6 +20,7 @@ export const HomePage: React.FC<HomePageProps> = ({
   onStartLessonTest,
   onOpenAnswers,
   onOpenLogin,
+  onStartQuickTest,
 }) => {
   const [tabVolume, setTabVolume] = useState<VolumeId>(1);
   const lessons = getLessonsByVolume(tabVolume);
@@ -125,14 +127,23 @@ export const HomePage: React.FC<HomePageProps> = ({
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => onOpenAnswers(tabVolume, tabVolume === 1 ? 1 : 7)}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-sky-700 hover:underline cursor-pointer whitespace-nowrap shrink-0"
-          >
-            <FileText className="w-4 h-4" aria-hidden="true" />
-            <span>View Answers</span>
-          </button>
+          <div className="flex items-center gap-4">
+            <button
+              type="button"
+              onClick={onStartQuickTest}
+              className="text-sm font-semibold text-slate-700 hover:text-slate-900 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+            >
+              Quick 20-MCQ Test
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenAnswers(tabVolume, tabVolume === 1 ? 1 : 7)}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-sky-700 hover:underline cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <FileText className="w-4 h-4" aria-hidden="true" />
+              <span>View Answers</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
